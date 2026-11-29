@@ -31,6 +31,7 @@ def _mci(cmd: str) -> None:
 
 
 class CounterWidget(QWidget):
+    """Hardware-friendly number display with smooth scale pop + color flash."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -113,6 +114,7 @@ class MainWindow(QWidget):
     hotkeys_changed = Signal()
     pause_hotkeys = Signal()
     resume_hotkeys = Signal()
+    status_changed = Signal(str)
 
     def __init__(self):
         super().__init__()
@@ -152,12 +154,18 @@ class MainWindow(QWidget):
 
         self.overlay = ParticleOverlay(self)
 
+        self.btn_min = QPushButton("—", self)
+        self.btn_min.setFixedSize(28, 28)
+        self.btn_min.setObjectName("min")
+        self.btn_min.setToolTip("Minimize to system tray")
+        self.btn_min.setCursor(Qt.PointingHandCursor)
+        self.btn_min.clicked.connect(self.minimize_to_tray)
+
         self.btn_close = QPushButton("✕", self)
         self.btn_close.setFixedSize(28, 28)
         self.btn_close.setObjectName("close")
         self.btn_close.setToolTip("Close")
         self.btn_close.setCursor(Qt.PointingHandCursor)
-        self.btn_close.clicked.connect(self.close)
 
         caption = QLabel("CHESTS THIS MATCH")
         caption.setObjectName("caption")
@@ -200,12 +208,19 @@ class MainWindow(QWidget):
 
         self.resize(400, 480)
         self._apply_settings()
-        self._reposition_close()
-        self.btn_close.raise_()
+        self._reposition_top_buttons()
         self.refresh()
 
     def attach_input_manager(self, input_mgr) -> None:
         self._input_mgr = input_mgr
+
+    def minimize_to_tray(self) -> None:
+        self.hide()
+
+    def restore_from_tray(self) -> None:
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
 
     def _sync_sound(self) -> None:
         path = self.settings.sound_path
@@ -230,15 +245,29 @@ class MainWindow(QWidget):
         self._rgb_angle = (self._rgb_angle + 3.0) % 360.0
         self.update()
 
-    def _reposition_close(self) -> None:
-        self.btn_close.move(self.width() - self.btn_close.width() - 8, 8)
+    def _reposition_top_buttons(self) -> None:
+        w = self.width()
+        self.btn_close.move(w - 36, 8)
+        self.btn_min.move(w - 68, 8)
+        self.btn_min.raise_()
+        self.btn_close.raise_()
 
     def resizeEvent(self, event) -> None:
         self.overlay.setGeometry(0, 0, self.width(), self.height())
-        self._reposition_close()
-        self.btn_close.raise_()
+        self._reposition_top_buttons()
         self._rebuild_bg_cache()
         super().resizeEvent(event)
+
+    def hideEvent(self, event) -> None:
+        self._rgb_timer.stop()
+        self._pace_timer.stop()
+        super().hideEvent(event)
+
+    def showEvent(self, event) -> None:
+        if self.settings.rgb_outline and not self._rgb_timer.isActive():
+            self._rgb_timer.start()
+        self.refresh()
+        super().showEvent(event)
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.LeftButton:
@@ -352,16 +381,19 @@ class MainWindow(QWidget):
             QLabel#stats {{ color: #8b949e; font-size: 15px; }}
             QLabel#pace {{ color: #8b949e; font-size: 13px; }}
             QPushButton {{
-                background-color: #000000; color: #c9d1d9;
+                background-color: #161b22; color: #c9d1d9;
                 border: 1px solid #30363d; border-radius: 8px;
                 padding: 10px; font-size: 14px;
             }}
             QPushButton:hover {{ border-color: {s.count_color}; }}
             QPushButton#split {{ background-color: {s.count_color};
                                  color: #0d1117; font-weight: bold; }}
-            QPushButton#close {{
+            QPushButton#min, QPushButton#close {{
                 background: transparent; color: #8b949e;
                 border: none; font-size: 15px; padding: 0;
+            }}
+            QPushButton#min:hover {{
+                background: #30363d; color: white; border-radius: 14px;
             }}
             QPushButton#close:hover {{
                 background: #da3633; color: white; border-radius: 14px;
@@ -373,7 +405,7 @@ class MainWindow(QWidget):
         self.overlay.set_mode(s.animation)
         self._sync_sound()
 
-        if s.rgb_outline:
+        if s.rgb_outline and self.isVisible():
             if not self._rgb_timer.isActive():
                 self._rgb_timer.start()
         else:
@@ -406,7 +438,7 @@ class MainWindow(QWidget):
         self.tdc.daChest()
         self._save_timer.start()
         self._play_sound()
-        if self.settings.animate_count:
+        if self.settings.animate_count and self.isVisible():
             self.count.trigger_pop()
         self.refresh()
 
@@ -415,14 +447,14 @@ class MainWindow(QWidget):
         self.tdc.undo()
         if self.tdc.current != prev:
             self._save_timer.start()
-            if self.settings.animate_count:
+            if self.settings.animate_count and self.isVisible():
                 self.count.trigger_pop()
             self.refresh()
 
     def on_split(self) -> None:
         self._save_timer.stop()
         self.tdc.split()
-        if self.settings.animate_count:
+        if self.settings.animate_count and self.isVisible():
             self.count.trigger_pop()
         self.refresh()
 
@@ -448,8 +480,11 @@ class MainWindow(QWidget):
         self.stats.setText(
             f"Matches: {len(t.matches)}   |   Total: {t.total}   |   Avg: {avg}"
         )
+        self.status_changed.emit(
+            f"Pirate Chest Counter — {t.current} this match (Total: {t.total})"
+        )
 
-        if t.is_timing:
+        if t.is_timing and self.isVisible():
             if not self._pace_timer.isActive():
                 self._pace_timer.start()
         else:

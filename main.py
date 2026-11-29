@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon, QImage, QPixmap
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMenu, QStyle, QSystemTrayIcon
 
 from input_hooks import InputManager
 from window import MainWindow
@@ -13,7 +13,7 @@ BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
 ASSETS_DIR = BUNDLE_DIR / "assets"
 
 
-def _load_icon() -> QIcon:
+def _load_icon(app: QApplication) -> QIcon:
     for name in ("icon.ico", "icon.png"):
         p = ASSETS_DIR / name
         if p.is_file():
@@ -27,7 +27,7 @@ def _load_icon() -> QIcon:
                         )
                     )
                 return icon
-    return QIcon()
+    return app.style().standardIcon(QStyle.SP_ComputerIcon)
 
 
 def main() -> None:
@@ -37,13 +37,35 @@ def main() -> None:
         )
 
     app = QApplication(sys.argv)
-    icon = _load_icon()
-    if not icon.isNull():
-        app.setWindowIcon(icon)
+    app.setQuitOnLastWindowClosed(False)
+
+    icon = _load_icon(app)
+    app.setWindowIcon(icon)
 
     window = MainWindow()
-    if not icon.isNull():
-        window.setWindowIcon(icon)
+    window.setWindowIcon(icon)
+    window.btn_close.clicked.connect(app.quit)
+
+    # System tray setup
+    tray = QSystemTrayIcon(icon, app)
+    menu = QMenu()
+    menu.addAction("Show Counter", window.restore_from_tray)
+    menu.addSeparator()
+    menu.addAction("+1 Chest", window.on_add)
+    menu.addAction("Undo", window.on_undo)
+    menu.addAction("Split", window.on_split)
+    menu.addSeparator()
+    menu.addAction("Quit", app.quit)
+
+    tray.setContextMenu(menu)
+    tray.activated.connect(
+        lambda reason: window.restore_from_tray()
+        if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick)
+        else None
+    )
+    window.status_changed.connect(tray.setToolTip)
+    tray.show()
+
     window.show()
 
     inputs = InputManager(window.settings, app)
@@ -57,6 +79,7 @@ def main() -> None:
     window.pause_hotkeys.connect(inputs.pause)
     window.resume_hotkeys.connect(inputs.resume)
 
+    app.aboutToQuit.connect(tray.hide)
     app.aboutToQuit.connect(inputs.shutdown)
     app.aboutToQuit.connect(window.close_sound)
     app.aboutToQuit.connect(window.tdc.flush)

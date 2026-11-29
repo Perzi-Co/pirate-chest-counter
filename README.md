@@ -2,7 +2,7 @@
 
 I made this because I needed a quick way to keep track of how many chests I was opening mid-match without alt-tabbing to a notepad or running some bloated overlay that eats half my RAM. Or some kind of injected dll that could get me banned or something... Vibecoded most of the hard parts, then went down a rabbit hole optimizing the rendering so it doesnt consume my resources.
 
-It actually does sits cleanly on top of your game, listens to global hotkeys while you play, and lets you customize pretty much everything about how it looks.
+It actually does sits cleanly on top of your game, you can minimize it too while it sleeps in your system tray while it listens to global hotkeys when you play, and lets you customize pretty much everything about how it looks.
 I enjoy customization so I let almost everything be changed here.
 
 ![Main Counter Preview](assets/ph1.png)
